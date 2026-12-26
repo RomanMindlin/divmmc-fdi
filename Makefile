@@ -33,7 +33,7 @@ PLUGIN := $(if $(BROWSE),$(OUT)/FDI $(OUT)/TD0 $(OUT)/_DSK)
 
 SOURCES := tools/patch_betadisk.py \
            src/esx/esx.inc src/esx/betahook.asm src/esx/fdiko.asm \
-           src/emu/wd1793.asm src/emu/fdi.asm src/emu/td0.asm \
+           src/emu/wd1793.asm src/emu/wtbulk.asm src/emu/fdi.asm src/emu/td0.asm \
            $(if $(BROWSE),src/browse/disk.asm src/browse/fdi.asm \
              src/browse/td0.asm src/browse/dskfdi.asm)
 

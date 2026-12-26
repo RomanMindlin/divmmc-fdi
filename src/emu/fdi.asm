@@ -314,7 +314,7 @@ add24a:                         ; (HL) += A, 3 bytes
 
 ; ---- file_read: BC bytes from file offset f_off (which advances) to DE.
 ; ---- file_write: BC bytes from DE to file offset f_off; every block it
-; touches is read, changed and written back at once. -> C on error.
+; touches is read (unless all of it is replaced), changed and written back at once. -> C on error.
 file_write:
         ld a,1
         jr fio
@@ -331,8 +331,25 @@ fr_loop:
         ld hl,(f_off+1)         ; block = offset >> 9
         srl h
         rr l
+        ld a,(fio_dir)          ; writing all 512 bytes of a block: no need to
+        or a                    ; read it first
+        jr z,fr_load
+        ld a,(f_off+1)
+        and 1
+        ld b,a
+        ld a,(f_off)
+        or b
+        jr nz,fr_load
+        ld a,(fr_cnt+1)
+        cp 2
+        jr c,fr_load
+        ld (blk_idx),hl
+        ld (blk_valid),a        ; (blk_store clears it on an error)
+        jr fr_have
+fr_load:
         call blk_load
         ret c
+fr_have:
         ld a,(f_off+1)          ; BC = offset in the block
         and 1
         ld b,a
@@ -378,7 +395,7 @@ fw_copy:
         ldir
         ld (fr_dst),hl
         call blk_store
-        jr nc,fr_loop
+        jp nc,fr_loop
         ret
 
 ; write blkbuf back to its block of the image. -> C on error (blkbuf is then forgotten)

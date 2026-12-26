@@ -305,6 +305,10 @@ LOADER = r"""
 DOOR    EQU #3D2F               ; PUSH routine : JP #3D2F
 OUT_CA  EQU #2A53               ; OUT (C),A : RET
 INI_LP  EQU #3FE5               ; IN A,(#FF) : AND #C0 : JR Z : RET M : INI : JR
+OUTI_LP EQU #3FCA               ; ... OUTI : JR
+SIDE1   EQU #1FF6               ; side 1 in (#5D16), OUT (#FF)
+OUT_CD  EQU #20B8               ; OUT (C),D : DJNZ : RET
+VERIFY  EQU #208D               ; read sector A, then the list at HL up to a 01
         ORG #8000
         ld a,#AA
         ld (r_done),a           ; running
@@ -333,12 +337,14 @@ wait:   ei
         ld c,#5F
         call out_ca
         ld a,(p_cmd)
+        cp #F4
+        jr z,format
         ld c,#1F
         call out_ca
         ld hl,(p_dest)
         ld bc,#007F
         call ini
-        ld (r_hl),hl
+result: ld (r_hl),hl
         ld (r_a),a
         ld a,b
         ld (r_b),a
@@ -354,6 +360,39 @@ ini:    ld de,INI_LP
 out_ca: ld de,OUT_CA
         push de
         jp DOOR
+format: ld a,(p_sys)            ; side 1, as IS-DOS's format.com does it
+        ld (#5D16),a
+        ld de,SIDE1
+        call rom
+        ld de,OUT_CD
+        push de
+        ld bc,#011F
+        ld d,#F4                ; Write Track
+        ld hl,back
+        ex (sp),hl
+        push hl
+        jp DOOR
+back:   ld hl,(p_dest)
+        ld bc,#007F
+        ld de,OUTI_LP
+        call rom
+        push hl
+        push af
+        xor a
+        ld (#5CD6),a            ; TR-DOS's count of bad sectors
+        inc a
+        ld b,a                  ; sector 1, one try
+        ld hl,7                 ; "no more sectors": 01 in the TR-DOS ROM
+        ld de,VERIFY
+        call rom
+        pop af
+        pop hl
+        ld bc,(#5CD6 - 1)       ; B = bad sectors
+        di
+        jp result
+rom:    push de
+        jp DOOR
+        ASSERT $ <= #8100
         ORG #8100
 p_sys:  DB #3D
 p_cyl:  DB 0
@@ -460,6 +499,36 @@ def t_loader_track(zx, emu):
         assert hl == 0xA000 + TRACK_LEN, 'C%d: HL %04X' % (cyl, hl)
         assert got[TRACK_LEN:] == b'\xee' * 16
         check_track(got[:TRACK_LEN], lay[cyl, side], 'C%d H%d' % (cyl, side))
+
+
+def t_loader_format(zx, emu):
+    """Write Track as IS-DOS's format.com and doctor.com do it: #1FF6 (side 1),
+    #20B8 (send the command), #3FCA (the track), #208D (verify one sector).
+    #1FF6 and #20B8 are T4 entries; without them esxDOS stops with a red border and HALT."""
+    start_loader(zx)
+    _, lay = odd_image()
+    trk = b'\x4e' * 10 + b'\0' * 12
+    for r in (1, 2, 3, 4, 9):                       # format.com's track
+        trk += (b'\xf5' * 3 + bytes([0xFE, 2, 1, r, 3, 0xF7]) + b'\x4e' * 18 + b'\0' * 12
+                + b'\xf5' * 3 + b'\xfb' + bytes([0xE0 + r]) * 1024 + b'\xf7'
+                + b'\x4e' * 18 + b'\0' * 12)
+    trk += b'\x4e' * (TRACK_LEN + 16 - len(trk))
+    zx.write(0xA000, trk)
+    before = zx.read(0x4000, 0x1B00)
+    # p_sys selects side 0 here: #1FF6 has to change it
+    hl, b, a = run_loader(zx, 2, 0, 1, 0xF4)
+    assert a & 0x80, 'loop ended with %02X' % a
+    # #208D reads the sector to HL too: into the ROM, not on into the screen
+    assert zx.read(0x4000, 0x1B00) == before, 'the screen changed'
+    assert b == 0, '#208D with HL = 7 read other sectors: %d bad' % b
+    assert 0xA000 + TRACK_LEN <= hl <= 0xA000 + TRACK_LEN + 1, hex(hl)
+    for r in (1, 9):
+        zx.write(0xA000, b'\xee' * 1040)
+        run_loader(zx, 2, 1, r, 0x80)
+        assert zx.read(0xA000, 1040) == bytes([0xE0 + r]) * 1024 + b'\xee' * 16, 'side 1, R%d' % r
+        run_loader(zx, 2, 0, r, 0x80)               # side 0 is as it was
+        want = next(s for s in lay[2, 0] if s[2] == r)[5]
+        assert zx.read(0xA000, 1024) == want, 'side 0, R%d' % r
 
 
 # ---------------------------------------------------------------- BROWSE
@@ -760,7 +829,7 @@ BROWSE_TESTS = (t_browse_boot, t_browse_basic, t_browse_prompt, t_browse_trd, t_
                 t_browse_isdos, t_browse_td0_boot, t_browse_td0_basic, t_browse_td0_attach)
 
 TESTS = [t_boot, t_fdi_list, t_fdi_load, t_fdi_save, t_fdi_format, t_real_fdi, t_trd, t_scl, t_two_drives,
-         t_loader_sectors, t_loader_track,
+         t_loader_sectors, t_loader_track, t_loader_format,
          t_td0_list, t_td0_load, t_td0_save, t_td0_save_packed, t_td0_loader_sectors,
          t_td0_loader_track, t_real_td0] + list(BROWSE_TESTS)
 REAL = None

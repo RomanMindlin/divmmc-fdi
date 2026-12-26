@@ -78,6 +78,7 @@ wt_dam:         DB 0            ; data mark of the data field: FB or F8 (deleted
 wt_idb:         DS 4            ; C H R N of the last ID field
 wt_k:           DB 0            ; sectors written so far
 wt_fault:       DB 0
+wt_dirty:       DB 0            ; a sector header differs from the image's
 wt_count:       DW 0            ; bytes of the track so far
 
 ; ---------------------------------------------------------------- reads
@@ -768,6 +769,7 @@ t3_wtrack:
         ld (wt_a1),a
         ld (wt_have),a
         ld (wt_k),a
+        ld (wt_dirty),a
         ld (x_end),a
         ld a,(WORK+D_KIND)      ; TD0: never (its sectors can't be resized):
         ld (wt_fault),a         ; the track is taken, then Write Fault
@@ -914,17 +916,7 @@ wr_one_byte:
         pop de
         pop bc
 wr_count:                       ; DE bytes taken: count them, end the track if full
-        ld hl,(wt_count)
-        add hl,de
-        ld (wt_count),hl
-        push bc
-        push de
-        ld de,TRACK_LEN
-        or a
-        sbc hl,de
-        call nc,wt_finish
-        pop de
-        pop bc
+        call wt_adv
         jr wr_next
 wr_one: push bc
         call wt_byte            ; one byte, counted
@@ -938,6 +930,19 @@ wr_next:
         ld a,h
         or l
         jp nz,wt_run
+        ret
+
+wt_adv: push bc                 ; DE more bytes of the track; at its end, finish
+        push de
+        ld hl,(wt_count)
+        add hl,de
+        ld (wt_count),hl
+        ld de,TRACK_LEN
+        or a
+        sbc hl,de
+        call nc,wt_finish
+        pop de
+        pop bc
         ret
 
 wr_take:                        ; -> DE = min(wr_n, bytes left in the track)
@@ -961,6 +966,9 @@ wt_finish:                      ; at the index pulse: store the new IDs
         ld a,(wt_k)
         or a
         jr z,wf_none
+        ld a,(wt_dirty)
+        or a
+        jr z,wf_count           ; the same IDs as before: nothing to store
         call hdr_store
         jr nc,wf_count
         ld a,1
@@ -1005,8 +1013,12 @@ wt_commit:
         dec hl
         ex de,hl
         ld hl,wt_idb
-        ld bc,4
-        ldir                    ; C H R N; DE -> flags
+        ld b,4
+wc_id:  ld c,(hl)               ; C H R N; DE -> flags
+        call wc_put
+        inc hl
+        inc de
+        djnz wc_id
         ld a,(wt_dam)
         cp #F8
         ld c,#80
@@ -1015,7 +1027,8 @@ wt_commit:
 wc_del: ld a,(wt_idb+3)
         ld b,a
         call nf_flags
-        ld (de),a
+        ld c,a
+        call wc_put
         ex de,hl
         inc hl
         ld c,(hl)
@@ -1037,6 +1050,14 @@ wc_del: ld a,(wt_idb+3)
 wc_fault:
         ld a,1
         ld (wt_fault),a
+        ret
+wc_put: ld a,(de)               ; (DE) = C, noting a change
+        cp c
+        ret z
+        ld a,c
+        ld (de),a
+        ld a,1
+        ld (wt_dirty),a
         ret
 
 ; ---- Read Track: the track from index pulse to index pulse, made up from the
@@ -1439,7 +1460,7 @@ bo_loop:
         jp c,bk_status          ; the host's own OUTI reads it, as before
         ld a,(x_kind)
         cp X_WRITE
-        jr nz,bo_byte
+        jp nz,bo_track          ; (wtbulk.asm)
         call bk_span
         jr c,bo_byte
         ld de,(x_ptr)

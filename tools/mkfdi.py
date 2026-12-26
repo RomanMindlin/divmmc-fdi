@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Make TR-DOS disk images in FDI format.
+"""Make TR-DOS disk images, and disks for IS-DOS to format, in FDI format.
 
-    mkfdi.py out.fdi [--title NAME] [--code NAME ADDR FILE]... [--blank]
+    mkfdi.py out.fdi [--title NAME] [--code NAME ADDR FILE]...
+    mkfdi.py out.fdi --blank [--title NAME]     empty TR-DOS disk
+    mkfdi.py out.fdi --isdos                    disk for IS-DOS's format.com
 
 As a library:
     disk = TrdosDisk(title='TEST')
@@ -11,12 +13,17 @@ As a library:
 The layout is a normal TR-DOS disk: 80 cylinders, 2 sides, 16 sectors of
 256 bytes (R = 1..16), catalogue on track 0, files from logical track 1.
 Sector headers are listed in 1,9,2,10,... order, as TR-DOS formats them.
+
+--isdos: 80 cylinders, 2 sides, 5 sectors of 1024 bytes (R = 1, 2, 3, 4, 9),
+all zeros. There is no IS-DOS volume on it until format.com has run: FDI.KO
+formats a track only into the layout the image already has.
 """
 import argparse
 import struct
 
 SECTORS = 16
 SECSIZE = 256
+ISDOS_ORDER = [1, 2, 3, 4, 9]
 INTERLEAVE = [1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15, 8, 16]
 
 
@@ -112,13 +119,30 @@ def to_fdi(cyls, heads, track_fn, text=b'\0', wp=0):
     return bytes(head) + text + bytes(body)
 
 
+def isdos_blank(cyls=80, heads=2):
+    """An empty FDI with IS-DOS's track layout and the IDs format.com writes."""
+    head = 14 + cyls * heads * (7 + 7 * len(ISDOS_ORDER))
+    # sector data on a 512-byte boundary: FDI.KO then writes a sector as two
+    # whole blocks instead of changing parts of three
+    return to_fdi(cyls, heads, lambda c, h: [(c, h, r, 3, 8, bytes(1024)) for r in ISDOS_ORDER],
+                  text=bytes(-head % 512 or 512))
+
+
 def main():
-    ap = argparse.ArgumentParser(description='Make a TR-DOS FDI image')
+    ap = argparse.ArgumentParser(description='Make a TR-DOS or blank IS-DOS FDI image')
     ap.add_argument('out')
     ap.add_argument('--title', default='')
     ap.add_argument('--code', nargs=3, action='append', default=[],
                     metavar=('NAME', 'ADDR', 'FILE'))
+    ap.add_argument('--blank', action='store_true', help='an empty TR-DOS disk')
+    ap.add_argument('--isdos', action='store_true',
+                    help="a blank disk for IS-DOS's format.com (5 x 1024-byte sectors)")
     a = ap.parse_args()
+    if a.blank and a.code or a.isdos and (a.blank or a.code or a.title):
+        ap.error('--blank takes no --code; --isdos takes no other option')
+    if a.isdos:
+        open(a.out, 'wb').write(isdos_blank())
+        return
     d = TrdosDisk(a.title)
     for name, addr, path in a.code:
         d.add(name, open(path, 'rb').read(), int(addr, 0))

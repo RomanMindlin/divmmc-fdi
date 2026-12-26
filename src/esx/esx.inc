@@ -79,3 +79,6 @@ BD_XLAT_TAB     EQU #336F
 KO_PEEK         EQU #35D8       ; 5.04T's LD A,(HL) for TR-DOS 5.03's #0207 / #1D73
 KO_RDADDR       EQU #2B25       ; = TR-DOS 5.03 #3EB2 (track register -> H, Read Address)
 KO_OUT3F        EQU #3153       ; = TR-DOS 5.03 #1E3A: OUT (#3F),A : RET
+KO_SIDE1        EQU #2D29       ; = TR-DOS 5.03 #1FF6: select side 1
+KO_VERIFY       EQU #2D47       ; = TR-DOS 5.03 #208D: read sector A, then the list at HL
+KO_CMDOUT       EQU #2D8F       ; = TR-DOS 5.03 #20B8: OUT (C),D : DJNZ #20B1 : RET

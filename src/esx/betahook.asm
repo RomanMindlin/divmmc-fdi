@@ -162,7 +162,8 @@ t3_src:
 ; IS-DOS checks the TR-DOS version by reading ROM bytes #3F0B and #3F15
 ; (through #0207, LD A,(HL)), and then calls #1E36, #3E63 and #3F15. esxDOS
 ; answers ROM reads for 6 addresses only (others: magenta border, HALT) and
-; has no #1E36 (red border, reset). T4 goes in front of BETADISK's lookup of
+; has no #1E36 (red border, HALT). Its disk formatters and doctors also call
+; #1FF6 and #20B8, which 5.04T has but BETADISK's table doesn't list. T4 goes in front of BETADISK's lookup of
 ; a #3D2F target: HL = the TR-DOS 5.03 address -> HL = where it runs.
 t4_src:
         DISP T4
@@ -192,6 +193,9 @@ t4_esx: ld de,BD_XLAT_TAB       ; as BD_XLAT did
 t4_tab: DW #0207, t4_peek       ; LD A,(HL) : RET NZ
         DW #1D73, t4_peek       ; LD A,(HL) : RET
         DW #1E36, t4_1e36
+        DW #1FF6, KO_SIDE1      ; side 1 (format.com and doctor.com)
+        DW #208D, t4_verify
+        DW #20B8, KO_CMDOUT     ; OUT (C),D : DJNZ : RET (they send Write Track with it)
         DB 0
 
 ; LD A,(HL) of the TR-DOS 5.03 ROM: the bytes IS-DOS checks; any other
@@ -233,6 +237,24 @@ t4_1e36:
         call KO_RDADDR
         ld a,h
         jp KO_OUT3F
+
+; #208D reads sector A, then those listed at HL up to a byte 01. IS-DOS's
+; format.com and doctors want one sector only and pass HL = #0007, which is 01
+; in the TR-DOS ROM. esxDOS's ROM is there now: the loop would take its bytes
+; for sector numbers (about 1000 useless reads per track formatted). The
+; sector's data goes to HL as well, so HL must stay in the ROM, where nothing
+; is stored: move it on to the first 01 there (#0049 in 0.8.9 for DivMMC).
+t4_verify:
+        inc h
+        dec h                   ; (A and B are the routine's)
+        jr nz,t4_vgo
+        push af
+        ld a,1
+t4_vl:  inc hl
+        cp (hl)
+        jr nz,t4_vl
+        pop af
+t4_vgo: jp KO_VERIFY
 T4_END:
         ENT
         ASSERT T4_END <= T3

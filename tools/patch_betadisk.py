@@ -68,6 +68,9 @@ KO_EXPECT = {                                   # TRDOS54T.KO, main overlay at #
     0x35D8: bytes.fromhex('d5e5c5eb'),          # LD A,(HL) for #0207 / #1D73
     0x2B25: bytes.fromhex('cd1e2def a6e680'.replace(' ', '')),   # = TR-DOS 5.03 #3EB2
     0x3153: bytes.fromhex('ef9ec9'),            # OUT (#3F),A : RET
+    0x2D29: bytes.fromhex('3a165de66f18f3'),    # = #1FF6: LD A,(#5D16) / AND #6F / JR #2D23
+    0x2D47: bytes.fromhex('efa2e53e80eff1c5'),  # = #208D: OUT (#5F),A / PUSH HL / LD A,#80 / OUT (#1F),A / PUSH BC
+    0x2D8F: bytes.fromhex('efd810f5c9'),        # = #20B8: OUT (C),D / DJNZ #2D88 / RET
 }
 
 

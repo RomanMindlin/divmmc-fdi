@@ -22,7 +22,7 @@ blkbuf          EQU #3600       ; one 512-byte block of the image file
 secbuf          EQU #3800       ; sector data, up to 1024 bytes
         ASSERT WORK + D_SIZE <= blkbuf
         ASSERT blkbuf + 512 <= secbuf && secbuf + 1024 <= #3C00
-; #3C00-#3CFF: free, below our stack
+; #3C00-#3CFF: more code (wtbulk.asm), below our stack
 ; #3D00-#3DFF: stacks and esxDOS's per-bank variables
 B15_STACK       EQU #3D80       ; our stack, #3D00-#3D7F
 SYS_STACK       EQU #3DE0       ; esxDOS calls are made from here: bank 0 uses the
@@ -507,6 +507,10 @@ ec_sp:  DW 0
 
 CODE_END:
         ASSERT CODE_END <= WORK
+
+        ORG #3C00
+        INCLUDE "../emu/wtbulk.asm"
+        ASSERT $ <= #3D00
 
 ; ---- esxDOS's per-bank variables
         ORG TO_BANK

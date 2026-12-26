@@ -31,7 +31,7 @@ It takes `BETADISK.SYS` and `VDISK.KO` from your esxDOS 0.8.9 and writes to `bui
 
 | File | What it is |
 |---|---|
-| `BETADISK.SYS` | yours, with `src/esx/betahook.asm` added (336 bytes): at boot it loads `FDI.KO` into DivMMC bank 15, points BETADISK's `RST #28` handler (its WD1793 port operations) at a switch in bank 3, and adds the TR-DOS 5.03 entries IS-DOS needs |
+| `BETADISK.SYS` | yours, with `src/esx/betahook.asm` added (363 bytes): at boot it loads `FDI.KO` into DivMMC bank 15, points BETADISK's `RST #28` handler (its WD1793 port operations) at a switch in bank 3, and adds the TR-DOS 5.03 entries IS-DOS needs |
 | `FDI.KO` | `src/esx/fdiko.asm`: the WD1793 model and the FDI and TD0 layers (`src/emu/`), reading and writing the image through esxDOS's vdisk block calls |
 | `VDISK.KO` | yours, with a one-instruction fix: its SCL test never looked at the result of the `SINCLAIR` comparison, so every file that is not a TRD (an FDI or TD0 too) was mounted as an SCL image |
 
@@ -52,6 +52,7 @@ with `plugins/`). That also builds, for `/BIN/BPLUGINS/`:
 | `src/esx/betahook.asm` | the code added to `BETADISK.SYS` (bank 3): loads `FDI.KO`, the bank switch |
 | `src/esx/fdiko.asm` | `FDI.KO` (bank 15): takes each port operation, answers it for a drive with an FDI, otherwise hands it back to BETADISK; vdisk block I/O |
 | `src/emu/wd1793.asm` | the WD1793 model: Type I-IV commands, status, DRQ/INTRQ, Read Track, Write Track, bulk transfers for TR-DOS's `INI`/`OUTI`/`OUT (C),D` loops |
+| `src/emu/wtbulk.asm` | part of that model: Write Track data taken in bulk (IS-DOS's `format.com`) |
 | `src/emu/fdi.asm` | the FDI layer: mount (header, track offsets), track cache, file reads and writes in 512-byte blocks |
 | `src/emu/td0.asm` | the TD0 layer: mount, a track index built as tracks are first wanted, the same track cache, packed sectors decoded, raw sectors written in place |
 | `src/browse/disk.asm` | the part of the BROWSE plugins that every format shares: mount, TR-DOS prompt, autostart (`boot`, or the first BASIC file through `/tmp/trd_auto.tap`); never assembled alone |
@@ -95,13 +96,15 @@ Limits:
   5.03 entry missing there resets with a red border; one that reads a byte of
   the TR-DOS ROM esxDOS doesn't know stops with a magenta border. The added
   code in bank 3 (T4 in `src/esx/betahook.asm`) supplies what IS-DOS needs
-  (two ROM bytes and `#1E36`); others can be added to its tables.
+  (two ROM bytes, `#1E36`, and `#1FF6`, `#20B8` and `#208D` for its FORMAT and DOCTOR); others can be added to its tables.
 
 ## Tools
 
 - `tools/patch_betadisk.py`: the build;
 - `tools/mkfdi.py`: makes TR-DOS disks in FDI format with known contents
-  (`--blank` for an empty 80-track, 2-sided disk);
+  (`--blank` for an empty 80-track, 2-sided disk), or with `--isdos` a blank
+  disk for IS-DOS's `format.com` to format (80 tracks, 2 sides, 5 sectors of
+  1024 bytes, aligned to 512-byte blocks of the file so that writes are quicker);
 - `tools/fdi.py`: prints an FDI image's geometry, and can dump all its sector data;
 - `tools/td0.py`: the same for plain TD0 images (encodings, flags, CRC
   bytes checked); also the reader and writer the tests use. `mkfdi.py`'s
@@ -132,7 +135,8 @@ esxDOS from `$ESXDOS_DIR` or unpacks it from `$ESXDOS_ZIP`, and BROWSE from
 - a real FDI; an FDI and a TRD in two drives; TRD and SCL as before;
 - loader style, started from a TR-DOS `boot` as games are: a program sends
   commands through 2A53 and reads through 3FE5 via `#3D2F` (esxDOS's
-  translated routines): 1024-byte sectors, Read Address, Read Track, drive B;
+  translated routines): 1024-byte sectors, Read Address, Read Track, drive B, and Write Track the way
+  IS-DOS's `format.com` does it;
 - TD0 (images in `TD0/` on the card): LIST and LOAD through packed
   sectors, SAVE to raw sectors (the image on the card checked afterwards:
   size, data, CRC bytes), SAVE to packed sectors failing without changing
